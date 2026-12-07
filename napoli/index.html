@@ -466,6 +466,10 @@
       color: #fff;
       border-color: var(--dot, var(--blu));
     }
+    .geo-btn { background:#fff; border:2px solid rgba(0,0,0,0.25); border-radius:6px; width:34px; height:34px; font-size:18px; line-height:30px; cursor:pointer; padding:0; box-shadow:none; }
+    .geo-btn.active { background:#1a73e8; color:#fff; }
+    .geo-dot { width:16px; height:16px; border-radius:50%; background:#1a73e8; border:3px solid #fff; box-shadow:0 0 0 0 rgba(26,115,232,0.6); animation:geo-pulse 2s infinite; }
+    @keyframes geo-pulse { 70% { box-shadow:0 0 0 14px rgba(26,115,232,0); } 100% { box-shadow:0 0 0 0 rgba(26,115,232,0); } }
     #napoli-map .leaflet-popup-content { font-family: 'Lato', sans-serif; font-size: 14px; }
     #napoli-map .leaflet-popup-content a { color: var(--blu-medio); font-weight: 700; }
   </style>
@@ -1737,10 +1741,20 @@
     });
   }
 
+  var userLL = null;
   var markers = pois.map(function(p) {
     var marker = L.marker([p.lat, p.lon], { icon: dotIcon(colors[p.cat] || '#333') }).addTo(map);
     var mapsUrl = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(p.name + ' Napoli');
-    marker.bindPopup('<strong>' + p.name + '</strong><br><a href="' + mapsUrl + '" target="_blank">📍 Vedi su Google Maps</a>');
+    marker.bindPopup(function() {
+      var dist = '';
+      if (userLL) {
+        var m = map.distance(userLL, [p.lat, p.lon]);
+        var txt = m < 1000 ? Math.round(m / 10) * 10 + ' m' : (m / 1000).toFixed(1).replace('.', ',') + ' km';
+        var walk = Math.max(1, Math.round(m * 1.3 / 80));
+        dist = '<br>📏 ' + txt + ' in linea d\'aria (~' + walk + ' min a piedi)';
+      }
+      return '<strong>' + p.name + '</strong>' + dist + '<br><a href="' + mapsUrl + '" target="_blank">📍 Vedi su Google Maps</a>';
+    });
     marker._cat = p.cat;
     return marker;
   });
@@ -1777,6 +1791,64 @@
       });
     });
   });
+
+  // Geolocalizzazione: pulsante "Dove sono" sulla mappa
+  if (navigator.geolocation) {
+    var geoMarker = null, geoCircle = null, geoWatch = null, geoBtn = null, firstFix = true;
+    var GeoControl = L.Control.extend({
+      options: { position: 'topleft' },
+      onAdd: function() {
+        var box = L.DomUtil.create('div', 'leaflet-bar');
+        geoBtn = L.DomUtil.create('button', 'geo-btn', box);
+        geoBtn.type = 'button';
+        geoBtn.innerHTML = '📍';
+        geoBtn.title = 'Mostra la mia posizione';
+        geoBtn.setAttribute('aria-label', 'Mostra la mia posizione sulla mappa');
+        L.DomEvent.disableClickPropagation(box);
+        L.DomEvent.on(geoBtn, 'click', toggleGeo);
+        return box;
+      }
+    });
+    map.addControl(new GeoControl());
+
+    function stopGeo() {
+      if (geoWatch !== null) navigator.geolocation.clearWatch(geoWatch);
+      geoWatch = null;
+      userLL = null;
+      if (geoMarker) { map.removeLayer(geoMarker); geoMarker = null; }
+      if (geoCircle) { map.removeLayer(geoCircle); geoCircle = null; }
+      geoBtn.classList.remove('active');
+    }
+
+    function toggleGeo() {
+      if (geoWatch !== null) { stopGeo(); return; }
+      firstFix = true;
+      geoBtn.classList.add('active');
+      geoWatch = navigator.geolocation.watchPosition(function(pos) {
+        var ll = [pos.coords.latitude, pos.coords.longitude];
+        userLL = ll;
+        if (!geoMarker) {
+          geoMarker = L.marker(ll, {
+            icon: L.divIcon({ className: '', html: '<div class="geo-dot"></div>', iconSize: [16, 16], iconAnchor: [8, 8] }),
+            zIndexOffset: 1000
+          }).addTo(map).bindPopup('Sei qui');
+          geoCircle = L.circle(ll, { radius: pos.coords.accuracy, color: '#1a73e8', weight: 1, fillOpacity: 0.1 }).addTo(map);
+        } else {
+          geoMarker.setLatLng(ll);
+          geoCircle.setLatLng(ll).setRadius(pos.coords.accuracy);
+        }
+        if (firstFix) {
+          firstFix = false;
+          map.fitBounds(geoCircle.getBounds().extend(ll), { maxZoom: 16, padding: [30, 30] });
+        }
+      }, function(err) {
+        stopGeo();
+        alert(err.code === 1
+          ? 'Per vedere dove sei devi consentire l\'accesso alla posizione nelle impostazioni del browser.'
+          : 'Non riesco a ottenere la tua posizione al momento. Riprova tra poco.');
+      }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 });
+    }
+  }
 })();
 </script>
 
