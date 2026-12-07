@@ -1851,6 +1851,42 @@
           : 'Non riesco a ottenere la tua posizione al momento. Riprova tra poco.');
       }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 });
     }
+
+    // Popup iniziale: chiede di attivare la posizione appena si apre la guida
+    function askGeo() {
+      var seen = false;
+      try { seen = sessionStorage.getItem('geoAsked') === '1'; } catch (e) {}
+      if (seen) return;
+      var ov = document.createElement('div');
+      ov.setAttribute('role', 'dialog');
+      ov.setAttribute('aria-modal', 'true');
+      ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:10000;display:flex;align-items:center;justify-content:center;padding:20px;';
+      ov.innerHTML = '<div style="background:#fff;border-radius:16px;max-width:360px;width:100%;padding:22px;text-align:center;font-family:Lato,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,0.3);">' +
+        '<div style="font-size:36px;">📍</div>' +
+        '<h3 style="margin:8px 0;font-size:18px;">Attivare la tua posizione?</h3>' +
+        '<p style="margin:0 0 16px;font-size:14px;color:#5a4a40;line-height:1.5;">Ti mostro dove sei sulla mappa e la distanza da ogni luogo della guida. La posizione resta sul tuo dispositivo.</p>' +
+        '<button type="button" id="geo-yes" style="background:#1a73e8;color:#fff;border:0;border-radius:10px;padding:11px 18px;font-size:15px;font-weight:700;cursor:pointer;width:100%;margin-bottom:8px;">Attiva posizione</button>' +
+        '<button type="button" id="geo-no" style="background:none;border:0;color:#888;font-size:14px;cursor:pointer;padding:8px;">Non ora</button></div>';
+      document.body.appendChild(ov);
+      function close() {
+        try { sessionStorage.setItem('geoAsked', '1'); } catch (e) {}
+        if (ov.parentNode) ov.parentNode.removeChild(ov);
+      }
+      document.getElementById('geo-yes').addEventListener('click', function() {
+        close();
+        if (geoWatch === null) toggleGeo();
+      });
+      document.getElementById('geo-no').addEventListener('click', close);
+    }
+
+    if (navigator.permissions && navigator.permissions.query) {
+      navigator.permissions.query({ name: 'geolocation' }).then(function(r) {
+        if (r.state === 'granted') { toggleGeo(); }
+        else if (r.state === 'prompt') { askGeo(); }
+      }).catch(askGeo);
+    } else {
+      askGeo();
+    }
   }
 })();
 </script>
